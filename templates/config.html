@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+
+{% block title %}配置管理 - Telegram群标签机器人{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">⚙️ 机器人配置</span>
+        {% if is_owner %}
+        <span style="color: #999; font-size: 14px;">点击配置项即可编辑</span>
+        {% endif %}
+    </div>
+    
+    <div id="config-list">
+        <div class="empty-state">
+            <div class="empty-state-icon">⏳</div>
+            <p>加载中...</p>
+        </div>
+    </div>
+</div>
+
+<!-- 编辑配置弹窗 -->
+<div class="modal" id="editConfigModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>编辑配置</h3>
+            <span class="modal-close" onclick="closeModal('editConfigModal')">&times;</span>
+        </div>
+        <form onsubmit="submitEditConfig(event)">
+            <input type="hidden" id="configKey">
+            <div class="form-group">
+                <label class="form-label" id="configLabel">配置项</label>
+                <textarea class="form-input form-textarea" id="configValue" required></textarea>
+                <small style="color: #999;" id="configHint"></small>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">保存</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let configs = [];
+let isOwner = {{ is_owner | tojson }};
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadConfigs();
+});
+
+async function loadConfigs() {
+    try {
+        const response = await fetch('/api/config');
+        const result = await response.json();
+        
+        configs = result.data;
+        const container = document.getElementById('config-list');
+        
+        // 配置项说明
+        const configDescriptions = {
+            'unauthorized_message': '未授权群的提示消息（机器人会自动退群前发送）',
+            'welcome_message': '成功入群后的欢迎消息',
+            'auto_leave_delay': '自动退群延迟（秒）',
+            'tag_success_message': '打标签成功后的提示消息模板（可用变量：{user}, {tag}）',
+            'tag_exists_message': '标签重复时的提示消息模板（可用变量：{user}, {tag}）'
+        };
+        
+        container.innerHTML = `
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th style="width: 200px;">配置项</th>
+                        <th>说明</th>
+                        <th>当前值</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${configs.map(config => `
+                        <tr style="cursor: ${isOwner ? 'pointer' : 'default'};" 
+                            onclick="${isOwner ? `showEditModal('${config.key}', '${escapeHtml(configDescriptions[config.key] || config.key)}')` : ''}">
+                            <td><code>${config.key}</code></td>
+                            <td>${configDescriptions[config.key] || config.key}</td>
+                            <td>
+                                <pre style="background: #f5f5f5; padding: 8px; border-radius: 4px; margin: 0; max-height: 100px; overflow: auto;">${escapeHtml(String(config.value))}</pre>
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (error) {
+        console.error('加载配置失败:', error);
+        document.getElementById('config-list').innerHTML = `
+            <div class="empty-state">
+                <div class="empty-state-icon">❌</div>
+                <p>加载失败，请刷新重试</p>
+            </div>
+        `;
+    }
+}
+
+function showEditModal(key, description) {
+    if (!isOwner) return;
+    
+    const config = configs.find(c => c.key === key);
+    if (!config) return;
+    
+    document.getElementById('configKey').value = key;
+    document.getElementById('configLabel').textContent = description || key;
+    document.getElementById('configValue').value = config.value;
+    
+    // 配置项提示
+    const hints = {
+        'tag_success_message': '可用变量：{user} - 用户昵称, {tag} - 标签名',
+        'tag_exists_message': '可用变量：{user} - 用户昵称, {tag} - 标签名',
+        'auto_leave_delay': '建议值：3-10秒，给成员时间看到提示消息'
+    };
+    document.getElementById('configHint').textContent = hints[key] || '';
+    
+    document.getElementById('editConfigModal').classList.add('active');
+}
+
+async function submitEditConfig(event) {
+    event.preventDefault();
+    
+    const key = document.getElementById('configKey').value;
+    const value = document.getElementById('configValue').value;
+    
+    // 根据原始值类型转换
+    const originalConfig = configs.find(c => c.key === key);
+    let processedValue = value;
+    if (typeof originalConfig.value === 'number') {
+        processedValue = parseInt(value);
+        if (isNaN(processedValue)) {
+            alert('请输入有效的数字');
+            return;
+        }
+    }
+    
+    try {
+        const response = await fetch(`/api/config/${key}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ value: processedValue })
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            closeModal('editConfigModal');
+            loadConfigs();
+            alert('配置已保存！');
+        } else {
+            alert(result.error || '保存失败');
+        }
+    } catch (error) {
+        alert('保存失败: ' + error.message);
+    }
+}
+
+function closeModal(modalId) {
+    document.getElementById(modalId).classList.remove('active');
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+window.onclick = function(event) {
+    if (event.target.classList.contains('modal')) {
+        event.target.classList.remove('active');
+    }
+}
+</script>
+{% endblock %}

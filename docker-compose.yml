@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  bot:
+    build: .
+    container_name: tg-tag-bot
+    restart: always
+    environment:
+      - BOT_TOKEN=${BOT_TOKEN}
+      - OWNER_ID=${OWNER_ID}
+      - SECRET_KEY=${SECRET_KEY}
+      - USE_WEBHOOK=${USE_WEBHOOK:-true}
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - WEBHOOK_PORT=8443
+      - WEB_PORT=5000
+    ports:
+      - "8443:8443"  # Webhook端口
+      - "5000:5000"  # Web管理后台端口
+    volumes:
+      - ./data:/app/data
+    networks:
+      - bot-network
+
+networks:
+  bot-network:
+    driver: bridge

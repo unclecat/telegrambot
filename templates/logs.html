@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}登录日志 - Telegram群标签机器人{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">📋 登录日志</span>
+        <span style="color: #999; font-size: 14px;">最近100条记录</span>
+    </div>
+    
+    <div id="logs-list">
+        <div class="empty-state">
+            <div class="empty-state-icon">⏳</div>
+            <p>加载中...</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadLogs();
+});
+
+async function loadLogs() {
+    try {
+        const response = await fetch('/api/logs?limit=100');
+        const result = await response.json();
+        
+        const container = document.getElementById('logs-list');
+        
+        if (result.data.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">📭</div>
+                    <p>暂无登录记录</p>
+                </div>
+            `;
+            return;
+        }
+        
+        container.innerHTML = `
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>时间</th>
+                        <th>用户</th>
+                        <th>IP地址</th>
+                        <th>结果</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${result.data.map(log => `
+                        <tr>
+                            <td>${formatDate(log.login_at)}</td>
+                            <td>
+                                ${log.username ? '@' + escapeHtml(log.username) : 'Unknown'}
+                                ${log.user_id ? `<br><small><code>${log.user_id}</code></small>` : ''}
+                            </td>
+                            <td><code>${escapeHtml(log.ip_address || '-')}</code></td>
+                            <td>
+                                ${log.success 
+                                    ? '<span style="color: #27ae60;">✓ 成功</span>' 
+                                    : '<span style="color: #e74c3c;">✗ 失败</span>'
+                                }
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (error) {
+        console.error('加载日志失败:', error);
+        document.getElementById('logs-list').innerHTML = `
+            <div class="empty-state">
+                <div class="empty-state-icon">❌</div>
+                <p>加载失败，请刷新重试</p>
+            </div>
+        `;
+    }
+}
+
+function formatDate(dateStr) {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return date.toLocaleString('zh-CN');
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+{% endblock %}

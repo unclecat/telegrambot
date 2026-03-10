@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+
+{% block title %}成员管理 - Telegram群标签机器人{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">👥 已标记成员列表</span>
+    </div>
+    
+    <div class="search-box">
+        <input type="text" 
+               class="form-input search-input" 
+               id="searchInput" 
+               placeholder="搜索用户名或昵称..."
+               onkeyup="if(event.key==='Enter')searchMembers()">
+        <button class="btn btn-primary" onclick="searchMembers()">搜索</button>
+        <button class="btn btn-secondary" onclick="clearSearch()">重置</button>
+    </div>
+    
+    <div id="members-list">
+        <div class="empty-state">
+            <div class="empty-state-icon">⏳</div>
+            <p>加载中...</p>
+        </div>
+    </div>
+</div>
+
+<!-- 标签详情弹窗 -->
+<div class="modal" id="tagsModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>成员标签详情</h3>
+            <span class="modal-close" onclick="closeModal('tagsModal')">&times;</span>
+        </div>
+        <div id="tagsDetail">
+            <div class="empty-state">
+                <div class="empty-state-icon">⏳</div>
+                <p>加载中...</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let currentGroupId = null;
+let currentUserId = null;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadMembers();
+});
+
+async function loadMembers(search = '') {
+    try {
+        let url = '/api/members';
+        if (search) {
+            url += `?search=${encodeURIComponent(search)}`;
+        }
+        
+        const response = await fetch(url);
+        const result = await response.json();
+        
+        const container = document.getElementById('members-list');
+        
+        if (result.data.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">📭</div>
+                    <p>${search ? '没有找到匹配的成员' : '还没有标记任何成员'}</p>
+                </div>
+            `;
+            return;
+        }
+        
+        container.innerHTML = `
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>用户ID</th>
+                        <th>用户名</th>
+                        <th>昵称</th>
+                        <th>所在群</th>
+                        <th>标签数</th>
+                        <th>标记时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${result.data.map(member => `
+                        <tr>
+                            <td><code>${member.user_id}</code></td>
+                            <td>${member.username ? '@' + escapeHtml(member.username) : '-'}</td>
+                            <td>${escapeHtml(member.first_name || '')} ${escapeHtml(member.last_name || '')}</td>
+                            <td>${escapeHtml(member.group_name || member.group_id)}</td>
+                            <td>${member.tag_name ? '1+' : '0'}</td>
+                            <td>${formatDate(member.tagged_at)}</td>
+                            <td>
+                                <button class="btn btn-primary btn-sm" 
+                                        onclick="showTagsModal(${member.group_id}, ${member.user_id}, '${escapeHtml(member.first_name || '用户')}', ${member.user_id})">
+                                    查看标签
+                                </button>
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (error) {
+        console.error('加载成员列表失败:', error);
+        document.getElementById('members-list').innerHTML = `
+            <div class="empty-state">
+                <div class="empty-state-icon">❌</div>
+                <p>加载失败，请刷新重试</p>
+            </div>
+        `;
+    }
+}
+
+function searchMembers() {
+    const search = document.getElementById('searchInput').value.trim();
+    loadMembers(search);
+}
+
+function clearSearch() {
+    document.getElementById('searchInput').value = '';
+    loadMembers();
+}
+
+async function showTagsModal(groupId, userId, userName, userIdDisplay) {
+    currentGroupId = groupId;
+    currentUserId = userId;
+    
+    document.getElementById('tagsModal').classList.add('active');
+    document.getElementById('tagsDetail').innerHTML = `
+        <div class="empty-state">
+            <div class="empty-state-icon">⏳</div>
+            <p>加载中...</p>
+        </div>
+    `;
+    
+    try {
+        const response = await fetch(`/api/members/${groupId}/${userId}/tags`);
+        const result = await response.json();
+        
+        if (result.data.length === 0) {
+            document.getElementById('tagsDetail').innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">📭</div>
+                    <p>该成员暂无标签</p>
+                </div>
+            `;
+            return;
+        }
+        
+        document.getElementById('tagsDetail').innerHTML = `
+            <div style="margin-bottom: 15px;">
+                <strong>用户:</strong> ${escapeHtml(userName)} (ID: ${userIdDisplay})
+            </div>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>标签</th>
+                        <th>标记人ID</th>
+                        <th>标记时间</th>
+                        {% if is_owner %}
+                        <th>操作</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    ${result.data.map(tag => `
+                        <tr>
+                            <td><span class="tag-item">${escapeHtml(tag.tag_name)}</span></td>
+                            <td>${tag.tagged_by}</td>
+                            <td>${formatDate(tag.tagged_at)}</td>
+                            {% if is_owner %}
+                            <td>
+                                <button class="btn btn-danger btn-sm" 
+                                        onclick="deleteMemberTag('${escapeHtml(tag.tag_name)}')">删除</button>
+                            </td>
+                            {% endif %}
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (error) {
+        document.getElementById('tagsDetail').innerHTML = `
+            <div class="empty-state">
+                <div class="empty-state-icon">❌</div>
+                <p>加载失败</p>
+            </div>
+        `;
+    }
+}
+
+async function deleteMemberTag(tagName) {
+    if (!confirm(`确定要删除标签 "${tagName}" 吗？`)) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/members/${currentGroupId}/${currentUserId}/tags/${encodeURIComponent(tagName)}`, {
+            method: 'DELETE'
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            // 刷新详情
+            showTagsModal(currentGroupId, currentUserId, '', currentUserId);
+            // 刷新列表
+            loadMembers();
+        } else {
+            alert(result.error || '删除失败');
+        }
+    } catch (error) {
+        alert('删除失败: ' + error.message);
+    }
+}
+
+function closeModal(modalId) {
+    document.getElementById(modalId).classList.remove('active');
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function formatDate(dateStr) {
+    if (!dateStr) return '-';
+    const date = new Date(dateStr);
+    return date.toLocaleString('zh-CN');
+}
+
+window.onclick = function(event) {
+    if (event.target.classList.contains('modal')) {
+        event.target.classList.remove('active');
+    }
+}
+</script>
+{% endblock %}

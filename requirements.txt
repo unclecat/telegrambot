@@ -1,0 +1,9 @@
+# Telegram Bot
+python-telegram-bot==20.7
+
+# Web框架
+Flask==3.0.0
+Werkzeug==3.0.1
+
+# 其他依赖
+aiohttp==3.9.1

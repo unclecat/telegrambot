@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+
+{% block title %}管理后台 - Telegram群标签机器人{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-value" id="stat-groups">-</div>
+        <div class="stat-label">授权群数</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value" id="stat-tags">-</div>
+        <div class="stat-label">预设标签</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value" id="stat-members">-</div>
+        <div class="stat-label">已标记人数</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value" id="stat-total-tags">-</div>
+        <div class="stat-label">总标记次数</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">🏷️ 预设标签管理</span>
+        {% if is_owner %}
+        <button class="btn btn-primary btn-sm" onclick="showAddTagModal()">
+            + 添加标签
+        </button>
+        {% endif %}
+    </div>
+    <div class="tag-list" id="tag-list">
+        <div class="empty-state">
+            <div class="empty-state-icon">⏳</div>
+            <p>加载中...</p>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">👥 授权群管理</span>
+        {% if is_owner %}
+        <button class="btn btn-primary btn-sm" onclick="showAddGroupModal()">
+            + 授权群
+        </button>
+        {% endif %}
+    </div>
+    <div id="group-list">
+        <div class="empty-state">
+            <div class="empty-state-icon">⏳</div>
+            <p>加载中...</p>
+        </div>
+    </div>
+</div>
+
+<!-- 添加标签弹窗 -->
+<div class="modal" id="addTagModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>添加预设标签</h3>
+            <span class="modal-close" onclick="closeModal('addTagModal')">&times;</span>
+        </div>
+        <form onsubmit="submitAddTag(event)">
+            <div class="form-group">
+                <label class="form-label">标签名称</label>
+                <input type="text" class="form-input" id="newTagName" placeholder="例如：VIP" required>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">添加</button>
+        </form>
+    </div>
+</div>
+
+<!-- 授权群弹窗 -->
+<div class="modal" id="addGroupModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>授权新群</h3>
+            <span class="modal-close" onclick="closeModal('addGroupModal')">&times;</span>
+        </div>
+        <form onsubmit="submitAddGroup(event)">
+            <div class="form-group">
+                <label class="form-label">群ID</label>
+                <input type="number" class="form-input" id="newGroupId" placeholder="-100123456789" required>
+                <small style="color: #999;">群ID必须是数字，可通过转发群消息到 @userinfobot 获取</small>
+            </div>
+            <div class="form-group">
+                <label class="form-label">群名称（可选）</label>
+                <input type="text" class="form-input" id="newGroupName" placeholder="我的群">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">授权</button>
+        </form>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 页面加载时获取数据
+document.addEventListener('DOMContentLoaded', function() {
+    loadStats();
+    loadTags();
+    loadGroups();
+});
+
+function loadStats() {
+    // 统计数据通过后端渲染，这里从页面元素获取
+    const stats = {{ stats | tojson }};
+    document.getElementById('stat-groups').textContent = stats.authorized_groups;
+    document.getElementById('stat-tags').textContent = stats.preset_tags;
+    document.getElementById('stat-members').textContent = stats.total_tagged;
+    document.getElementById('stat-total-tags').textContent = stats.total_tags;
+}
+
+async function loadTags() {
+    try {
+        const response = await fetch('/api/tags');
+        const result = await response.json();
+        
+        const container = document.getElementById('tag-list');
+        if (result.data.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state" style="padding: 20px;">
+                    <p>暂无预设标签</p>
+                </div>
+            `;
+            return;
+        }
+        
+        container.innerHTML = result.data.map(tag => `
+            <div class="tag-item">
+                <span>${escapeHtml(tag.tag_name)}</span>
+                {% if is_owner %}
+                <span class="tag-delete" onclick="deleteTag('${escapeHtml(tag.tag_name)}')" title="删除">&times;</span>
+                {% endif %}
+            </div>
+        `).join('');
+    } catch (error) {
+        console.error('加载标签失败:', error);
+    }
+}
+
+async function loadGroups() {
+    try {
+        const response = await fetch('/api/groups');
+        const result = await response.json();
+        
+        const container = document.getElementById('group-list');
+        if (result.data.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">📭</div>
+                    <p>还没有授权的群</p>
+                </div>
+            `;
+            return;
+        }
+        
+        container.innerHTML = `
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>群ID</th>
+                        <th>群名称</th>
+                        <th>授权时间</th>
+                        {% if is_owner %}
+                        <th>操作</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    ${result.data.map(group => `
+                        <tr>
+                            <td><code>${group.group_id}</code></td>
+                            <td>${escapeHtml(group.group_name || '-')}</td>
+                            <td>${group.authorized_at}</td>
+                            {% if is_owner %}
+                            <td>
+                                <button class="btn btn-danger btn-sm" onclick="deleteGroup(${group.group_id})">取消授权</button>
+                            </td>
+                            {% endif %}
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (error) {
+        console.error('加载群列表失败:', error);
+    }
+}
+
+function showAddTagModal() {
+    document.getElementById('addTagModal').classList.add('active');
+    document.getElementById('newTagName').focus();
+}
+
+function showAddGroupModal() {
+    document.getElementById('addGroupModal').classList.add('active');
+    document.getElementById('newGroupId').focus();
+}
+
+function closeModal(modalId) {
+    document.getElementById(modalId).classList.remove('active');
+}
+
+async function submitAddTag(event) {
+    event.preventDefault();
+    const tagName = document.getElementById('newTagName').value.trim();
+    
+    try {
+        const response = await fetch('/api/tags', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tag_name: tagName })
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            closeModal('addTagModal');
+            document.getElementById('newTagName').value = '';
+            loadTags();
+            loadStats();
+            alert('标签添加成功！');
+        } else {
+            alert(result.error || '添加失败');
+        }
+    } catch (error) {
+        alert('添加失败: ' + error.message);
+    }
+}
+
+async function submitAddGroup(event) {
+    event.preventDefault();
+    const groupId = document.getElementById('newGroupId').value;
+    const groupName = document.getElementById('newGroupName').value.trim();
+    
+    try {
+        const response = await fetch('/api/groups', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ group_id: groupId, group_name: groupName })
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            closeModal('addGroupModal');
+            document.getElementById('newGroupId').value = '';
+            document.getElementById('newGroupName').value = '';
+            loadGroups();
+            loadStats();
+            alert('群授权成功！');
+        } else {
+            alert(result.error || '授权失败');
+        }
+    } catch (error) {
+        alert('授权失败: ' + error.message);
+    }
+}
+
+async function deleteTag(tagName) {
+    if (!confirm(`确定要删除标签 "${tagName}" 吗？\n这会同时删除所有成员的该标签标记。`)) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/tags/${encodeURIComponent(tagName)}`, {
+            method: 'DELETE'
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            loadTags();
+            loadStats();
+        } else {
+            alert(result.error || '删除失败');
+        }
+    } catch (error) {
+        alert('删除失败: ' + error.message);
+    }
+}
+
+async function deleteGroup(groupId) {
+    if (!confirm(`确定要取消对群 ${groupId} 的授权吗？\n机器人将自动退出该群。`)) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/groups/${groupId}`, {
+            method: 'DELETE'
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            loadGroups();
+            loadStats();
+        } else {
+            alert(result.error || '取消授权失败');
+        }
+    } catch (error) {
+        alert('取消授权失败: ' + error.message);
+    }
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// 点击弹窗外部关闭弹窗
+window.onclick = function(event) {
+    if (event.target.classList.contains('modal')) {
+        event.target.classList.remove('active');
+    }
+}
+</script>
+{% endblock %}

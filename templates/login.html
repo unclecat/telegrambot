@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}登录 - Telegram群标签机器人{% endblock %}
+
+{% block content %}
+<div style="max-width: 400px; margin: 100px auto;">
+    <div class="card" style="text-align: center;">
+        <div style="font-size: 64px; margin-bottom: 20px;">🔐</div>
+        <h2 style="margin-bottom: 10px;">管理后台登录</h2>
+        <p style="color: #666; margin-bottom: 30px;">请输入您的验证码完成登录</p>
+        
+        <form method="POST" action="/login">
+            <input type="hidden" name="token" value="{{ token }}">
+            
+            <div class="form-group">
+                <input type="text" 
+                       name="code" 
+                       class="form-input" 
+                       placeholder="请输入6位验证码" 
+                       maxlength="6"
+                       required
+                       autofocus
+                       style="text-align: center; font-size: 24px; letter-spacing: 8px;">
+            </div>
+            
+            <button type="submit" class="btn btn-primary" style="width: 100%;">
+                登 录
+            </button>
+        </form>
+        
+        <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee;">
+            <p style="font-size: 12px; color: #999;">
+                提示：验证码通过 Telegram 机器人私聊获取<br>
+                发送 /admin 命令给机器人获取登录链接
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}
